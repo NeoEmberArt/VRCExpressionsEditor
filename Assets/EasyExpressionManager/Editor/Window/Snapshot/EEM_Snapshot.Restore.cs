@@ -558,7 +558,7 @@ public partial class EASYExpressionManager
             });
         }
 
-        var live    = EnumerateVrcfComponents().ToList();
+        var live    = EnumerateVrcfComponents(includeEditorOnly: true).ToList();
         var matched = new Dictionary<Component, SnapComp>();
 
         // 1 — stable id

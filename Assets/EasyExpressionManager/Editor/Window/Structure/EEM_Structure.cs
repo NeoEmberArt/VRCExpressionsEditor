@@ -199,8 +199,28 @@ public partial class EASYExpressionManager
     void ExportStructure()
     {
         if (root == null) { EditorUtility.DisplayDialog("Nothing to export", "Scan an avatar first.", "OK"); return; }
+        var payload = BuildStructurePayload();
+        int itemCount = MiniJson.List(payload, "items").Count;
 
+        string defaultName = $"EEM_structure_{(avatar ? avatar.name : "avatar")}.json";
+        string savePath = EditorUtility.SaveFilePanel("Export Menu Structure", "", defaultName, "json");
+        if (string.IsNullOrEmpty(savePath)) return;
+        try
+        {
+            File.WriteAllText(savePath, MiniJson.Pretty(payload));
+            Debug.Log($"[EASY] Exported {itemCount} placement(s) to {savePath}");
+            ShowNotification(new GUIContent("Structure exported"));
+        }
+        catch (System.Exception ex)
+        {
+            EditorUtility.DisplayDialog("Export failed", ex.Message, "OK");
+        }
+    }
+
+    Dictionary<string, object> BuildStructurePayload()
+    {
         var items = new List<object>();
+        var fcIcons = new List<object>();
         void Walk(ExpressionNode n)
         {
             foreach (var c in n.children)
@@ -219,6 +239,20 @@ public partial class EASYExpressionManager
                         ["pathSegments"] = StructurePathSegments(c),
                         ["leafOrdinal"] = StructureLeafOrdinal(c, source, type),
                         ["isVirtual"] = c.isVirtualFolder,
+                        ["icon"]     = StructureIconDescriptor(c.icon),
+                    });
+                }
+                else if (IsEditedFullControllerIcon(c))
+                {
+                    string source = SourceCategoryOf(c);
+                    string type = c.type.ToString();
+                    fcIcons.Add(new Dictionary<string, object>
+                    {
+                        ["path"]         = DisplayPathOf(c),
+                        ["type"]         = type,
+                        ["pathSegments"] = StructurePathSegments(c),
+                        ["leafOrdinal"]  = StructureLeafOrdinal(c, source, type),
+                        ["icon"]         = StructureIconDescriptor(c.icon),
                     });
                 }
                 Walk(c);
@@ -244,6 +278,7 @@ public partial class EASYExpressionManager
             {
                 ["displayPath"] = displayPath,
                 ["pathSegments"] = raw,
+                ["icon"] = StructureIconDescriptor(node?.icon),
             });
         }
 
@@ -258,21 +293,9 @@ public partial class EASYExpressionManager
             ["virtualFolders"] = virtualFolders,
             ["virtualFolderSegments"] = virtualFolderSegments,
             ["items"]          = items,
+            ["fullControllerIcons"] = fcIcons,
         };
-
-        string defaultName = $"EEM_structure_{(avatar ? avatar.name : "avatar")}.json";
-        string savePath = EditorUtility.SaveFilePanel("Export Menu Structure", "", defaultName, "json");
-        if (string.IsNullOrEmpty(savePath)) return;
-        try
-        {
-            File.WriteAllText(savePath, MiniJson.Pretty(payload));
-            Debug.Log($"[EASY] Exported {items.Count} placement(s) to {savePath}");
-            ShowNotification(new GUIContent("Structure exported"));
-        }
-        catch (System.Exception ex)
-        {
-            EditorUtility.DisplayDialog("Export failed", ex.Message, "OK");
-        }
+        return payload;
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -281,7 +304,7 @@ public partial class EASYExpressionManager
 
     internal class StructurePlanEntry
     {
-        public string kind;          // "move" | "createVirtual" | "skip" | "alreadyThere"
+        public string kind;          // "move" | "createVirtual" | "icon" | "skip" | "alreadyThere"
         public string description;
         public string stableKey;     // item to move
         public string destFolder;    // display path of the destination folder
@@ -292,6 +315,184 @@ public partial class EASYExpressionManager
         public List<int> virtualFolderOrdinals = new List<int>();
         public bool structured;
         public bool   enabled = true;
+        public StructureIcon icon;
+        public ExpressionNode target;   // item to move or re-icon
+        public List<string> iconSegments;
+        public List<int> iconFolderOrdinals;
+        public int iconLeafOrdinal;
+        public string iconType;
+    }
+
+    // Only icons the user changed, i.e. ones living in EEM's copy of the menu.
+    bool IsEditedFullControllerIcon(ExpressionNode n)
+    {
+        var menu = n?.sourceFullControllerMenu;
+        if (n?.parent == null || !n.parent.isFromFullController || !n.icon || !menu) return false;
+        try { return IsOwnedClone(menu); }
+        catch (System.InvalidOperationException) { return false; }
+    }
+
+    ExpressionNode FindFullControllerIconTarget(IList<string> rawSegments, IList<int> folderOrdinals,
+                                                string type, int leafOrdinal)
+    {
+        var matches = FindStructurePathMatches(root, rawSegments, folderOrdinals)
+            .Where(n => n.type.ToString() == type).ToList();
+        return leafOrdinal >= 0 && leafOrdinal < matches.Count ? matches[leafOrdinal] : null;
+    }
+
+    // The PNG is embedded so custom icons still work in another project.
+    internal class StructureIcon
+    {
+        public Texture2D texture;
+        public byte[] bytes;
+        public string name;
+        public string extension;
+        public string Label => texture ? texture.name : name;
+    }
+
+    const int MAX_EMBEDDED_ICON_BYTES = 2 * 1024 * 1024;
+
+    Dictionary<string, object> StructureIconDescriptor(Texture2D icon)
+    {
+        var d = AssetRefDescriptor(icon);
+        if (d == null) return null;
+        string assetPath = AssetDatabase.GetAssetPath(icon);
+        d["assetPath"] = assetPath;
+        d["name"] = icon.name;
+        string ext = Path.GetExtension(assetPath).ToLowerInvariant();
+        if (assetPath.StartsWith("Assets/") && (ext == ".png" || ext == ".jpg" || ext == ".jpeg"))
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(FullPathOf(assetPath));
+                if (bytes.Length <= MAX_EMBEDDED_ICON_BYTES)
+                {
+                    d["data"] = System.Convert.ToBase64String(bytes);
+                    d["extension"] = ext;
+                }
+            }
+            catch (System.Exception ex) { Debug.LogWarning($"[EASY] Icon '{assetPath}' could not be embedded: {ex.Message}"); }
+        }
+        return d;
+    }
+
+    StructureIcon ReadStructureIcon(Dictionary<string, object> owner, out bool missing)
+    {
+        missing = false;
+        var d = owner == null ? null : MiniJson.Dict(owner, "icon");
+        if (d == null) return null;
+
+        Texture2D tex = null;
+        try { tex = ResolveDescriptor(d) as Texture2D; } catch { }
+        if (!tex)
+        {
+            string assetPath = MiniJson.Str(d, "assetPath");
+            if (!string.IsNullOrEmpty(assetPath)) tex = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+        }
+        if (tex) return new StructureIcon { texture = tex };
+
+        string data = MiniJson.Str(d, "data");
+        if (!string.IsNullOrEmpty(data))
+        {
+            try
+            {
+                return new StructureIcon
+                {
+                    bytes = System.Convert.FromBase64String(data),
+                    name = MiniJson.Str(d, "name", "Imported Icon"),
+                    extension = MiniJson.Str(d, "extension", ".png"),
+                };
+            }
+            catch (System.FormatException) { }
+        }
+        missing = true;
+        return null;
+    }
+
+    static string IconSuffix(StructureIcon icon, bool missing) =>
+        icon != null ? " + icon '" + icon.Label + "'" : missing ? " (icon not found, skipped)" : "";
+
+    Texture2D MaterializeIcon(StructureIcon icon)
+    {
+        if (icon == null) return null;
+        if (icon.texture) return icon.texture;
+        if (icon.bytes == null || icon.bytes.Length == 0) return null;
+
+        string folder = IconFolderFor(avatar);
+        EnsureAssetFolder(folder);
+        string ext = icon.extension == ".jpg" || icon.extension == ".jpeg" ? icon.extension : ".png";
+        string baseName = SafeFileName(string.IsNullOrEmpty(icon.name) ? "Imported Icon" : icon.name);
+
+        foreach (string existing in Directory.GetFiles(FullPathOf(folder), baseName + "*" + ext))
+        {
+            if (!File.ReadAllBytes(existing).SequenceEqual(icon.bytes)) continue;
+            string reuse = folder + "/" + Path.GetFileName(existing);
+            icon.texture = AssetDatabase.LoadAssetAtPath<Texture2D>(reuse);
+            if (icon.texture) return icon.texture;
+        }
+
+        string path = folder + "/" + baseName + ext;
+        if (File.Exists(FullPathOf(path))) path = AssetDatabase.GenerateUniqueAssetPath(path);
+        File.WriteAllBytes(FullPathOf(path), icon.bytes);
+        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+        var loaded = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        ConfigureIconImporter(path, loaded ? Mathf.Max(loaded.width, loaded.height) : 256);
+        icon.texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        if (!icon.texture) throw new System.InvalidOperationException("the embedded icon could not be imported");
+        return icon.texture;
+    }
+
+    void ApplyImportedIcon(ExpressionNode node, StructureIcon icon, string fallbackInternalPath = null)
+    {
+        var live = ResolveLiveNode(node);
+        if (live == null && !string.IsNullOrEmpty(fallbackInternalPath))
+        {
+            var candidates = FindAllNodesAtPath(root, fallbackInternalPath);
+            if (candidates.Count == 1) live = candidates[0];
+        }
+        if (live == null)
+            throw new System.InvalidOperationException("the item could not be found again to set its icon");
+
+        var tex = MaterializeIcon(icon);
+        if (!tex || live.icon == tex) return;
+        if (!ApplyIconChange(live, tex))
+            throw new System.InvalidOperationException("icon change cancelled");
+        QueueRescan(); FlushRescan();
+    }
+
+    // Own undo group, so a failed icon doesn't undo the move before it.
+    void TryApplyImportedIcon(ExpressionNode node, StructureIcon icon, string description,
+                              List<string> problems, string fallbackInternalPath = null)
+    {
+        if (icon == null) return;
+        Undo.IncrementCurrentGroup();
+        int iconGroup = Undo.GetCurrentGroup();
+        try { ApplyImportedIcon(node, icon, fallbackInternalPath); }
+        catch (System.Exception ex)
+        {
+            Undo.FlushUndoRecordObjects();
+            Undo.RevertAllDownToGroup(iconGroup);
+            QueueRescan(); FlushRescan();
+            problems.Add(description + " (icon: " + ex.Message + ")");
+        }
+    }
+
+    static bool SameIcon(ExpressionNode node, StructureIcon icon)
+    {
+        if (icon == null || node == null || !node.icon) return false;
+        if (icon.texture) return node.icon == icon.texture;
+        // Embedded-only icon: compare with the file the item already uses, so
+        // importing the same export twice doesn't ask to set it again.
+        if (icon.bytes == null) return false;
+        string path = AssetDatabase.GetAssetPath(node.icon);
+        try
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(FullPathOf(path))) return false;
+            if (!File.ReadAllBytes(FullPathOf(path)).SequenceEqual(icon.bytes)) return false;
+            icon.texture = node.icon;
+            return true;
+        }
+        catch (IOException) { return false; }
     }
 
     void ImportStructure()
@@ -316,7 +517,17 @@ public partial class EASYExpressionManager
         }
 
         var plan = BuildImportPlan(data);
-        StructureImportWindow.Open(plan, MiniJson.Str(data, "sourceAvatar", "?"), approved => ApplyImportPlan(approved));
+        var planAvatar = avatar;
+        StructureImportWindow.Open(plan, MiniJson.Str(data, "sourceAvatar", "?"), approved =>
+        {
+            if (avatar != planAvatar)
+            {
+                EditorUtility.DisplayDialog("Structure Import",
+                    "The selected avatar changed while the preview was open. Nothing was applied; import again for this avatar.", "OK");
+                return;
+            }
+            ApplyImportPlan(approved);
+        });
     }
 
     // Retained as a reference for the pre-v2 display-path planner. New imports
@@ -404,7 +615,20 @@ public partial class EASYExpressionManager
                 if (folder == null || !TryReadStructureSegments(folder, "pathSegments", out raw, out ordinals))
                     continue;
                 string displayPath = MiniJson.Str(folder, "displayPath", StructureDisplayPath(raw));
-                if (NodeByStructureFolderPath(root, raw, ordinals) != null) continue;
+                var folderIcon = ReadStructureIcon(folder, out bool folderIconMissing);
+                var existingFolder = NodeByStructureFolderPath(root, raw, ordinals);
+                if (existingFolder != null)
+                {
+                    if (folderIcon != null && !SameIcon(existingFolder, folderIcon))
+                        plan.Add(new StructurePlanEntry
+                        {
+                            kind = "icon",
+                            icon = folderIcon,
+                            target = existingFolder,
+                            description = "Set icon of '" + displayPath + "' to '" + folderIcon.Label + "'",
+                        });
+                    continue;
+                }
                 string unsafeReason;
                 if (!StructurePathIsVrcfSafe(raw, true, out unsafeReason))
                 {
@@ -423,7 +647,8 @@ public partial class EASYExpressionManager
                     virtualSegments = raw,
                     virtualFolderOrdinals = ordinals,
                     structured = true,
-                    description = "Create virtual menu '" + displayPath + "'",
+                    icon = folderIcon,
+                    description = "Create virtual menu '" + displayPath + "'" + IconSuffix(folderIcon, folderIconMissing),
                 });
             }
         }
@@ -543,11 +768,24 @@ public partial class EASYExpressionManager
 
             if (!string.IsNullOrEmpty(match.stableKey)) usedStableKeys.Add(match.stableKey);
             usedNodes.Add(match);
+            var itemIcon = ReadStructureIcon(item, out bool itemIconMissing);
+            if (SameIcon(match, itemIcon)) itemIcon = null;
 
             string currentPath = DisplayPathOf(match);
             bool alreadyThere = hasStructuredPath
                 ? StructureLocationMatches(match, rawSegments, folderOrdinals, leafOrdinal, type, source)
                 : string.Equals(currentPath, wantPath, System.StringComparison.OrdinalIgnoreCase);
+            if (alreadyThere && itemIcon != null)
+            {
+                plan.Add(new StructurePlanEntry
+                {
+                    kind = "icon",
+                    icon = itemIcon,
+                    target = match,
+                    description = "Set icon of '" + wantPath + "' to '" + itemIcon.Label + "'",
+                });
+                continue;
+            }
             if (alreadyThere)
             {
                 plan.Add(new StructurePlanEntry
@@ -569,12 +807,43 @@ public partial class EASYExpressionManager
             {
                 kind = "move",
                 stableKey = match.stableKey,
+                target = match,
                 destFolder = ParentDisplayPath(wantPath),
                 destSegments = destSegments,
                 destFolderOrdinals = destOrdinals,
                 structured = hasStructuredPath,
+                icon = itemIcon,
                 description = "Move '" + currentPath + "' → '" + wantPath + "'" +
-                              (how == "name" ? " (matched by name)" : ""),
+                              (how == "name" ? " (matched by name)" : "") + IconSuffix(itemIcon, itemIconMissing),
+            });
+        }
+
+        foreach (var o in MiniJson.List(data, "fullControllerIcons"))
+        {
+            var entry = o as Dictionary<string, object>;
+            if (entry == null || !TryReadStructureSegments(entry, "pathSegments", out var raw, out var ordinals)) continue;
+            string type = MiniJson.Str(entry, "type");
+            int leafOrdinal = MiniJson.Int(entry, "leafOrdinal", 0);
+            string path = MiniJson.Str(entry, "path", StructureDisplayPath(raw));
+            var icon = ReadStructureIcon(entry, out bool missing);
+            if (icon == null)
+            {
+                if (missing)
+                    plan.Add(new StructurePlanEntry { kind = "skip", enabled = false,
+                        description = "Skip icon of '" + path + "' — icon not found" });
+                continue;
+            }
+            var current = FindFullControllerIconTarget(raw, ordinals, type, leafOrdinal);
+            if (current != null && SameIcon(current, icon)) continue;
+            plan.Add(new StructurePlanEntry
+            {
+                kind = "icon",
+                icon = icon,
+                iconSegments = raw,
+                iconFolderOrdinals = ordinals,
+                iconLeafOrdinal = leafOrdinal,
+                iconType = type,
+                description = "Set icon of '" + path + "' to '" + icon.Label + "'",
             });
         }
         return plan;
@@ -740,20 +1009,44 @@ public partial class EASYExpressionManager
 
     void ApplyImportPlan(List<StructurePlanEntry> plan)
     {
-        if (plan == null) return;
-        var todo = plan.Where(p => p.enabled && (p.kind == "move" || p.kind == "createVirtual")).ToList();
-        if (todo.Count == 0) return;
+        if (plan == null || !plan.Any(p => p.enabled && IsActionableKind(p.kind))) return;
+        var problems = new List<string>();
+        bool completed = ApplyImportPlanCore(plan, problems, out int applied, out int planned);
+        if (!completed)
+        {
+            EditorUtility.DisplayDialog("Structure Import",
+                "The import stopped and every change it made was undone. See the Console for the reason.", "OK");
+            return;
+        }
+        string summary = $"Applied {applied} of {planned} action(s).";
+        if (problems.Count > 0)
+        {
+            Debug.LogWarning("[EASY] Structure import issues:\n- " + string.Join("\n- ", problems));
+            summary += $"\n\n{problems.Count} could not be applied — see the Console.";
+        }
+        EditorUtility.DisplayDialog("Structure Import", summary, "OK");
+    }
+
+    // No dialogs in here, apart from ones ApplyIconChange raises for shared names.
+    bool ApplyImportPlanCore(List<StructurePlanEntry> plan, List<string> problems, out int applied, out int planned)
+    {
+        applied = 0;
+        var todo = plan.Where(p => p.enabled && IsActionableKind(p.kind)).ToList();
+        planned = todo.Count;
+        if (todo.Count == 0) return true;
+
+        // LogOp won't run with a rescan pending, so rescan first.
+        if (ExternalChangesDetected()) { LoadVirtualFolders(); Scan(); }
 
         SnapshotExpansionStates(root);
         Undo.IncrementCurrentGroup();
         Undo.SetCurrentGroupName("Import menu structure");
         int grp = Undo.GetCurrentGroup();
 
-        var problems = new List<string>();
         var problemEntries = new List<object>();
-        int applied = 0;
+        int appliedCount = 0;
 
-        LogOp("StructureImport", "", "Multiple", "", $"{todo.Count} action(s)", () =>
+        bool completed = LogOp("StructureImport", "", "Multiple", "", $"{todo.Count} action(s)", () =>
         {
             // virtual menus first — moves may depend on them existing
             foreach (var p in todo.Where(p => p.kind == "createVirtual"))
@@ -762,14 +1055,24 @@ public partial class EASYExpressionManager
                     ? StructureInternalPath(p.virtualSegments, p.virtualFolderOrdinals)
                     : EEMPath.JoinPath(p.virtualPath.Split('/').Where(s => !string.IsNullOrEmpty(s)));
                 AddVirtualFolder(virtualInternal);
-                applied++;
+                appliedCount++;
             }
             QueueRescan(); FlushRescan();
 
+            foreach (var p in todo.Where(p => p.kind == "createVirtual" && p.icon != null))
+            {
+                var folder = p.structured
+                    ? NodeByStructureFolderPath(root, p.virtualSegments, p.virtualFolderOrdinals)
+                    : NodeByDisplayPath(root, p.virtualPath);
+                if (folder == null) problems.Add(p.description + " (icon: the new virtual menu could not be found)");
+                else TryApplyImportedIcon(folder, p.icon, p.description, problems);
+            }
+
             foreach (var p in todo.Where(p => p.kind == "move"))
             {
-                var node = allNodesFlatList.FirstOrDefault(n => n.stableKey == p.stableKey);
-                if (node == null) { problems.Add("item vanished before it could be moved: " + p.description); continue; }
+                var node = ResolveLiveNode(p.target) ??
+                    (string.IsNullOrEmpty(p.stableKey) ? null : allNodesFlatList.FirstOrDefault(n => n.stableKey == p.stableKey));
+                if (node == null || node == root) { problems.Add("item vanished before it could be moved: " + p.description); continue; }
                 Undo.IncrementCurrentGroup();
                 int rowGroup = Undo.GetCurrentGroup();
                 try
@@ -780,7 +1083,9 @@ public partial class EASYExpressionManager
                         : EnsureDestinationFolder(p.destFolder, out destNode);
                     PerformMove(node, destInternal, destNode);
                     FlushRescan();
-                    applied++;
+                    appliedCount++;
+                    TryApplyImportedIcon(node, p.icon, p.description, problems,
+                                         EEMPath.Combine(destInternal, node.rawName));
                 }
                 catch (System.Exception ex)
                 {
@@ -791,6 +1096,16 @@ public partial class EASYExpressionManager
                     problems.Add(p.description + " — " + ex.Message);
                 }
             }
+            foreach (var p in todo.Where(p => p.kind == "icon"))
+            {
+                int before = problems.Count;
+                var target = p.iconSegments != null
+                    ? FindFullControllerIconTarget(p.iconSegments, p.iconFolderOrdinals, p.iconType, p.iconLeafOrdinal)
+                    : p.target;
+                if (target == null) { problems.Add(p.description + " — no item at that path on this avatar"); continue; }
+                TryApplyImportedIcon(target, p.icon, p.description, problems);
+                if (problems.Count == before) appliedCount++;
+            }
             problemEntries.AddRange(problems.Cast<object>());
         }, new Dictionary<string, object>
         {
@@ -800,15 +1115,12 @@ public partial class EASYExpressionManager
 
         Undo.CollapseUndoOperations(grp);
         FlushRescan();
-
-        string summary = $"Applied {applied} of {todo.Count} action(s).";
-        if (problems.Count > 0)
-        {
-            Debug.LogWarning("[EASY] Structure import issues:\n- " + string.Join("\n- ", problems));
-            summary += $"\n\n{problems.Count} could not be applied — see the Console.";
-        }
-        EditorUtility.DisplayDialog("Structure Import", summary, "OK");
+        applied = completed ? appliedCount : 0;
+        return completed;
     }
+
+    internal static bool IsActionableKind(string kind) =>
+        kind == "move" || kind == "createVirtual" || kind == "icon";
 
     /// Resolves a display-path folder, creating virtual menus for any missing
     /// segment so the destination genuinely exists before we move into it.
@@ -893,6 +1205,7 @@ public class StructureImportWindow : EditorWindow
     private string sourceAvatar;
     private System.Action<List<EASYExpressionManager.StructurePlanEntry>> onApply;
     private Vector2 scroll;
+    [System.NonSerialized] private GUIStyle rowStyle;
 
     internal static void Open(List<EASYExpressionManager.StructurePlanEntry> plan, string sourceAvatar,
                               System.Action<List<EASYExpressionManager.StructurePlanEntry>> onApply)
@@ -915,14 +1228,15 @@ public class StructureImportWindow : EditorWindow
         int creates = plan.Count(p => p.kind == "createVirtual");
         int skips = plan.Count(p => p.kind == "skip");
         int already = plan.Count(p => p.kind == "alreadyThere");
+        int icons = plan.Count(p => p.icon != null);
         EditorGUILayout.LabelField(
-            $"{moves} move(s) · {creates} virtual menu(s) to create · {already} already in place · {skips} not found here",
+            $"{moves} move(s) · {creates} virtual menu(s) to create · {icons} icon(s) · {already} already in place · {skips} not found here",
             EditorStyles.miniLabel);
         GUILayout.Space(6);
 
         EditorGUILayout.BeginHorizontal();
         if (GUILayout.Button("Enable All", GUILayout.Width(90)))
-            foreach (var p in plan) if (p.kind == "move" || p.kind == "createVirtual") p.enabled = true;
+            foreach (var p in plan) if (EASYExpressionManager.IsActionableKind(p.kind)) p.enabled = true;
         if (GUILayout.Button("Disable All", GUILayout.Width(90)))
             foreach (var p in plan) p.enabled = false;
         GUILayout.FlexibleSpace();
@@ -932,15 +1246,17 @@ public class StructureImportWindow : EditorWindow
         scroll = EditorGUILayout.BeginScrollView(scroll, GUILayout.ExpandHeight(true));
         foreach (var p in plan)
         {
-            bool actionable = p.kind == "move" || p.kind == "createVirtual";
+            bool actionable = EASYExpressionManager.IsActionableKind(p.kind);
             EditorGUILayout.BeginHorizontal();
             using (new EditorGUI.DisabledScope(!actionable))
                 p.enabled = EditorGUILayout.Toggle(p.enabled, GUILayout.Width(18));
 
-            var style = new GUIStyle(EditorStyles.label) { wordWrap = true };
+            if (rowStyle == null) rowStyle = new GUIStyle(EditorStyles.label) { wordWrap = true };
+            var style = rowStyle;
             style.normal.textColor =
                 p.kind == "move"          ? new Color(0.6f, 1f, 0.7f) :
                 p.kind == "createVirtual" ? new Color(0.7f, 0.8f, 1f) :
+                p.kind == "icon"          ? new Color(1f, 0.9f, 0.55f) :
                 p.kind == "alreadyThere"  ? new Color(0.6f, 0.6f, 0.6f) :
                                             new Color(1f, 0.75f, 0.45f);
             EditorGUILayout.LabelField(p.description, style);

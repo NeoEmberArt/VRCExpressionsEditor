@@ -27,16 +27,22 @@ public partial class EASYExpressionManager
     bool LogOp(string opType, string targetPath, string targetType, string oldValue, string newValue,
                System.Action mutate, Dictionary<string, object> extraContext = null)
     {
-        if (externalChangesPending)
+        if (ExternalChangesDetected())
         {
             LoadVirtualFolders();
             Scan();
             SetStatus("The avatar changed. The list has refreshed; retry the action.", true);
             return false;
         }
+        if (scanTruncated)
+        {
+            SetStatus("This menu is too large to edit safely (see the warning above).", true);
+            return false;
+        }
         bool debugEnabled = DeveloperFlag("DebugJSON", false);
         if (debugEnabled) EnsureInitialTreeSnapshot();
         opConsequences.Clear();
+        opCreatedAssets.Clear();
         var existingRecordIssues = new HashSet<string>(danglingRecordDescriptions.Select(d => "UNRESOLVED RECORD: " + d));
 
         int mutationGroup = Undo.GetCurrentGroup();
@@ -51,6 +57,8 @@ public partial class EASYExpressionManager
             caught = ex;
             Undo.FlushUndoRecordObjects();
             Undo.RevertAllDownToGroup(mutationGroup);
+            foreach (string created in opCreatedAssets) AssetDatabase.DeleteAsset(created);
+            opCreatedAssets.Clear();
             LoadVirtualFolders();
             QueueRescan();
             // Guards (collision, loop, ambiguous path…) and explicit user

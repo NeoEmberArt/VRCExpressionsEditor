@@ -75,12 +75,28 @@ internal static class MiniJson
         }
     }
 
-    static string Escape(string s) =>
-        s.Replace("\\", "\\\\")
-         .Replace("\"", "\\\"")
-         .Replace("\r", "")
-         .Replace("\n", "\\n")
-         .Replace("\t", "\\t");
+    static string Escape(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length + 8);
+        foreach (char c in s)
+        {
+            switch (c)
+            {
+                case '\\': sb.Append("\\\\"); break;
+                case '"':  sb.Append("\\\""); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\t': sb.Append("\\t"); break;
+                case '\b': sb.Append("\\b"); break;
+                case '\f': sb.Append("\\f"); break;
+                default:
+                    if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                    else sb.Append(c);
+                    break;
+            }
+        }
+        return sb.ToString();
+    }
 
     // ── READ ──────────────────────────────────────────────────────────────────
 

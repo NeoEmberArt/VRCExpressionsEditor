@@ -1,74 +1,25 @@
-# Ultimate Expression Manager
+# Easy Expression Manager
 
-A proper editor for VRChat expression menus inside Unity — no need to enter Play Mode.
+Organize VRChat avatar expression menus in one Unity Editor window. Rename and move controls, change icons, and search native VRChat menus, VRCFury toggles, and Full Controller menus.
 
----
+## Install
 
-## What this tool does
+Add the [VPM listing](https://raw.githubusercontent.com/NeoEmberArt/VRCExpressionsEditor/main/Assets/EasyExpressionManager/index.json) in VRChat Creator Companion, then install **Easy Expression Manager** in your avatar project. In Unity, open **Tools → Easy Expression Editor**. VRCFury is optional for native VRChat menus.
 
-Ultimate Expression Manager scans your avatar and rebuilds your entire expression system into a single, structured view.
+- [Tutorial](EasyExpressionManager-Docs/Tutorial.md)
+- [Downloads](https://github.com/NeoEmberArt/VRCExpressionsEditor/releases)
+- [Changelog](Assets/EasyExpressionManager/CHANGELOG.md)
 
-It pulls in:
+## Preview
 
-- Native VRChat expression menus  
-- VRCFury toggles  
-- Full controller setups  
+### Rename menus and controls
 
-Everything is displayed in one clean hierarchy that’s easy to work with.
-
----
-
-## Features
-
-### Rename menus, submenus, and toggles  
 ![Rename](https://public-files.gumroad.com/xatrfmwc1b0vsvpby2c9x3tdrkki)
 
-Edit names directly without digging through controllers or prefabs.
+### Move items with drag and drop
 
----
-
-### Organize freely (drag & drop)  
 ![Organize](https://public-files.gumroad.com/1cit5u6qauzo5ur1gunafa8lpvtj)
 
-Reorder entire hierarchies visually instead of rebuilding everything manually.
+### Change menu icons
 
----
-
-### Add or change icons instantly  
 ![Icons](https://public-files.gumroad.com/vc9oo3djcwtn1e0lm6k0lezu0vwm)
-
-Swap or override expression menu icons in one step.
-
----
-
-### Search & filtering
-
-Quickly find anything in large avatars and reduce clutter.
-
----
-
-## Non-destructive workflow
-
-All changes are applied through a management layer using VRCFury-safe operations:
-
-- VRCFury components  
-- Move Menu Item  
-- Override Menu Icons  
-- VRChat menu editing  
-
-Your original setup stays intact, with full Unity Undo support for safe, reversible editing.
-
----
-
-## Requirements
-
-- Unity project with VRChat SDK  
-- VRCFury installed (recommended)
-
----
-
-## What you get
-
-- Unity Editor window tool  
-- Works directly on your avatar  
-- No setup beyond importing  

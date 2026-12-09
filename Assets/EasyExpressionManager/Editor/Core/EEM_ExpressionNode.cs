@@ -38,6 +38,10 @@ public class ExpressionNode
     public List<ExpressionNode> mergedSources = new List<ExpressionNode>();
     public string stableKey = "";      // unique within a scan; survives rescans
     public string fullPath;            // Fury content.name for toggles (raw, as authored)
+
+    // drawing caches, rebuilt on demand
+    internal string displayCacheRaw, displayCache;
+    internal Rect lastRowRect;
     public string nativePath;          // exact source path captured before move merges
 
     public bool     isExpanded;

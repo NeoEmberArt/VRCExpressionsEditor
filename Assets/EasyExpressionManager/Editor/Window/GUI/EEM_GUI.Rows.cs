@@ -14,14 +14,41 @@ using VRC.SDK3.Avatars.ScriptableObjects;
 public partial class EASYExpressionManager
 {
 
+    // Classic rows used to build several GUIStyles per row per repaint.
+    // Box margins are read after the call during layout, so those are cached per
+    // indent level; label colours are applied right before each draw.
+    static readonly List<GUIStyle> rowBoxStyles = new List<GUIStyle>();
+    static GUIStyle rowLabelStyle, rowWarnStyle, rowDimStyle, rowBadgeStyle, rootRowStyle;
+
+    static GUIStyle RowBoxStyle(int indent)
+    {
+        while (rowBoxStyles.Count <= indent)
+            rowBoxStyles.Add(new GUIStyle(EditorStyles.helpBox) { margin = new RectOffset(rowBoxStyles.Count * 16, 4, 2, 2) });
+        return rowBoxStyles[indent];
+    }
+
+    static void EnsureRowStyles()
+    {
+        if (rowLabelStyle != null) return;
+        rowLabelStyle = new GUIStyle(EditorStyles.label) { fontStyle = FontStyle.Bold, fixedHeight = 22, richText = false };
+        rootRowStyle  = new GUIStyle(EditorStyles.label) { fontStyle = FontStyle.Bold, fixedHeight = 22 };
+        rowWarnStyle  = new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = new Color(1f, 0.45f, 0.35f) }, fontStyle = FontStyle.Bold };
+        rowDimStyle   = new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = DimText } };
+        rowBadgeStyle = new GUIStyle(EditorStyles.miniLabel)
+        {
+            fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
+            normal = { textColor = Color.white }
+        };
+    }
+
     void DrawRootRow()
     {
+        EnsureRowStyles();
         GUI.backgroundColor = new Color(0.12f, 0.22f, 0.32f);
-        var boxStyle = new GUIStyle(EditorStyles.helpBox) { margin = new RectOffset(0, 4, 2, 2) };
-        EditorGUILayout.BeginVertical(boxStyle);
+        EditorGUILayout.BeginVertical(RowBoxStyle(0));
         EditorGUILayout.BeginHorizontal();
 
-        var rootStyle = new GUIStyle(EditorStyles.label) { fontStyle = FontStyle.Bold, fixedHeight = 22 };
+        var rootStyle = rootRowStyle;
         bool rootOver = IsOverCapacity(root);
         rootStyle.normal.textColor = rootOver ? new Color(1f, 0.4f, 0.4f) : Color.white;
         GUILayout.Label(new GUIContent("  Expression Menu", DefaultIcon(NodeType.Folder)), rootStyle, GUILayout.Height(22));
@@ -29,8 +56,7 @@ public partial class EASYExpressionManager
         if (rootOver)
             GUILayout.Label(new GUIContent($"⚠ {root.children.Count}/{MENU_CAPACITY}",
                 $"VRChat shows {MENU_CAPACITY} controls per page — this menu has {root.children.Count}."),
-                new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = new Color(1f, 0.45f, 0.35f) }, fontStyle = FontStyle.Bold },
-                GUILayout.Width(52));
+                rowWarnStyle, GUILayout.Width(52));
 
         GUILayout.FlexibleSpace();
         EditorGUILayout.LabelField(root != null ? $"{allNodesFlatList.Count} items" : "",
@@ -55,7 +81,8 @@ public partial class EASYExpressionManager
                         : RowColor(n.type);
         if (n.isVirtualFolder) baseColor = new Color(0.35f, 0.25f, 0.45f);
 
-        var boxStyle = new GUIStyle(EditorStyles.helpBox) { margin = new RectOffset(indent * 16, 4, 2, 2) };
+        EnsureRowStyles();
+        var boxStyle = RowBoxStyle(indent);
         GUI.backgroundColor = baseColor;
 
         EditorGUILayout.BeginVertical();
@@ -84,8 +111,8 @@ public partial class EASYExpressionManager
         else GUILayout.Space(15);
 
         bool overCapacity = IsOverCapacity(n);
-        var labelStyle = new GUIStyle(EditorStyles.label)
-            { fontStyle = FontStyle.Bold, fixedHeight = 22, richText = false };
+        var labelStyle = rowLabelStyle;
+        labelStyle.richText = false;
         labelStyle.normal.textColor =
             overCapacity          ? new Color(1f, 0.40f, 0.35f) :
             n.isVirtualFolder     ? new Color(0.75f, 0.55f, 1f) :
@@ -112,7 +139,8 @@ public partial class EASYExpressionManager
         else
         {
             string prefix = n.isVirtualFolder ? "📁 " : "";
-            string tooltip = BuildRowTooltip(n);
+            // Only the hovered row's tooltip is ever shown.
+            string tooltip = n.lastRowRect.Contains(Event.current.mousePosition) ? BuildRowTooltip(n) : "";
             labelStyle.richText = RowIsRich(n);
             GUILayout.Label(new GUIContent(prefix + " " + RowText(n), icon, tooltip), labelStyle, GUILayout.Height(22));
         }
@@ -124,9 +152,7 @@ public partial class EASYExpressionManager
             GUILayout.Label(new GUIContent($"⚠ {n.children.Count}/{MENU_CAPACITY}",
                     $"VRChat shows {MENU_CAPACITY} controls per page — this menu has {n.children.Count}, " +
                     "so the rest spill onto extra pages."),
-                new GUIStyle(EditorStyles.miniLabel)
-                    { normal = { textColor = new Color(1f, 0.45f, 0.35f) }, fontStyle = FontStyle.Bold },
-                GUILayout.Width(52));
+                rowWarnStyle, GUILayout.Width(52));
 
         // ── badges ───────────────────────────────────────────────────────────
         if (n.sourceControl != null && !n.isFromFullController)
@@ -145,7 +171,7 @@ public partial class EASYExpressionManager
             DrawBadge("🖼", new Color(0.8f, 0.6f, 0.1f), "Icon managed by an Override Menu Icon");
         if (n.sameNameCount > 1)
             GUILayout.Label(new GUIContent("×" + n.sameNameCount, SameNameTooltip(n)),
-                new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = DimText } }, GUILayout.ExpandWidth(false));
+                rowDimStyle, GUILayout.ExpandWidth(false));
         if (n.duplicateSourceCount > 1)
             DrawBadge("×" + n.duplicateSourceCount, new Color(0.9f, 0.3f, 0.3f),
                 $"{n.duplicateSourceCount} separate components resolve to this same menu path");
@@ -156,6 +182,7 @@ public partial class EASYExpressionManager
         EditorGUILayout.EndHorizontal();
         EditorGUILayout.EndVertical();
         Rect rowRect = GUILayoutUtility.GetLastRect();
+        if (Event.current.type == EventType.Repaint) n.lastRowRect = rowRect;
         GUI.backgroundColor = Color.white;
         EditorGUILayout.EndVertical();
 
@@ -181,11 +208,7 @@ public partial class EASYExpressionManager
     {
         var prev = GUI.backgroundColor;
         GUI.backgroundColor = color;
-        GUILayout.Label(new GUIContent(label, tooltip), new GUIStyle(EditorStyles.miniLabel)
-        {
-            fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter,
-            normal = { textColor = Color.white }
-        }, GUILayout.Width(30));
+        GUILayout.Label(new GUIContent(label, tooltip), rowBadgeStyle, GUILayout.Width(30));
         GUI.backgroundColor = prev;
     }
 

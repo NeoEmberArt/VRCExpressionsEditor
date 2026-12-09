@@ -145,7 +145,14 @@ public partial class EASYExpressionManager
     bool IsOwnedClone(Object asset)
     {
         string p = AssetDatabase.GetAssetPath(asset);
-        return !string.IsNullOrEmpty(p) && p.StartsWith(OwnedCloneFolder() + "/", System.StringComparison.Ordinal);
+        if (string.IsNullOrEmpty(p)) return false;
+        // Match on the avatar key only, so renaming the avatar keeps its copies.
+        RequireDurableAvatarState("resolving generated expression-menu ownership");
+        string rootPrefix = CloneRoot() + "/";
+        if (!p.StartsWith(rootPrefix, System.StringComparison.Ordinal)) return false;
+        string rest = p.Substring(rootPrefix.Length);
+        int slash = rest.IndexOf('/');
+        return slash > 0 && rest.Substring(0, slash).EndsWith("_" + AvatarKey(), System.StringComparison.Ordinal);
     }
 
     string OwnedCloneFolder()
@@ -173,8 +180,11 @@ public partial class EASYExpressionManager
         clone.name = source.name;
         try
         {
+            // Not registered with Undo: undoing a created *asset* destroys the
+            // object but leaves the file with no main object. Undo only swaps
+            // references back; failed operations delete their copies in LogOp.
             AssetDatabase.CreateAsset(clone, dest);
-            Undo.RegisterCreatedObjectUndo(clone, "Copy expression menu");
+            opCreatedAssets.Add(dest);
             NoteConsequence("copied menu '" + source.name + "'");
             return clone;
         }

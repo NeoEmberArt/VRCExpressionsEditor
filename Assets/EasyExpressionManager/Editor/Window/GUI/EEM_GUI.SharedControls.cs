@@ -100,6 +100,7 @@ public partial class EASYExpressionManager
 
     void DrawSlimWarnings(GUIStyle container)
     {
+        if (scanTruncated) EditorGUILayout.HelpBox($"This menu expands to more than {MAX_SCAN_ROWS:N0} rows because submenus are reused many times. Only part of it is shown and editing is disabled.", MessageType.Error);
         if (overCapacityMenus.Count == 0) return;
         string tip = $"VRChat shows {MENU_CAPACITY} controls per page; these menus spill onto extra pages:\n" +
                      string.Join("\n", overCapacityMenus.Take(12));
