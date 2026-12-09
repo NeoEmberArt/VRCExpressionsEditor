@@ -49,7 +49,10 @@ public partial class EASYExpressionManager
         bool fileExists = !string.IsNullOrEmpty(path) && File.Exists(path);
         var writeTime = fileExists ? File.GetLastWriteTimeUtc(path) : System.DateTime.MinValue;
 
-        if (!fileExists && !developerSettingsMissingWarned)
+        // Release packages don't ship developer.json, so don't warn about it there.
+        bool shippedPackage = !string.IsNullOrEmpty(editorFolder) &&
+                              editorFolder.StartsWith("Packages/", System.StringComparison.Ordinal);
+        if (!fileExists && !shippedPackage && !developerSettingsMissingWarned)
         {
             developerSettingsMissingWarned = true;
             Debug.LogWarning(string.IsNullOrEmpty(editorFolder)
@@ -140,6 +143,26 @@ public partial class EASYExpressionManager
             }
         }
         catch { /* fall through to the hardcoded fallback below */ }
+
+        // There's no EASYExpressionManager.cs, so find the folder from one of our own scripts.
+        if (string.IsNullOrEmpty(cachedEditorFolder))
+        {
+            foreach (string guid in AssetDatabase.FindAssets("EEM_Window.Storage t:MonoScript"))
+            {
+                string p = AssetDatabase.GUIDToAssetPath(guid);
+                if (!p.EndsWith("/EEM_Window.Storage.cs", System.StringComparison.Ordinal)) continue;
+                var dir = Path.GetDirectoryName(p)?.Replace("\\", "/");
+                while (!string.IsNullOrEmpty(dir) &&
+                       !dir.EndsWith("/Editor", System.StringComparison.Ordinal) &&
+                       dir.Contains("/"))
+                    dir = Path.GetDirectoryName(dir)?.Replace("\\", "/");
+                if (!string.IsNullOrEmpty(dir) && dir.EndsWith("/Editor", System.StringComparison.Ordinal))
+                {
+                    cachedEditorFolder = dir;
+                    break;
+                }
+            }
+        }
 
         // Reflection came back empty (or threw) — check the conventional
         // install path directly, the same one DataFolder() has always fallen

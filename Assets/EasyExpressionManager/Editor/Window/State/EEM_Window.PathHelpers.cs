@@ -152,6 +152,13 @@ public partial class EASYExpressionManager
     {
         if (n == null) return "";
         if (n == root) return "Expression Menu";
+        // Called for every row on every repaint; the strip is a regex.
+        if (!ReferenceEquals(n.displayCacheRaw, n.rawName))
+        {
+            n.displayCacheRaw = n.rawName;
+            n.displayCache = EEMPath.Strip(n.rawName ?? "");
+        }
+        if (!string.IsNullOrWhiteSpace(n.displayCache)) return n.displayCache;
         int idx = n.parent != null ? n.parent.children.IndexOf(n) : -1;
         return EEMPath.Display(n.rawName, n.type, idx);
     }

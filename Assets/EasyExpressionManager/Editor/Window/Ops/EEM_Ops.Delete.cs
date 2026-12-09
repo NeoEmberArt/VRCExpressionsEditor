@@ -362,6 +362,7 @@ public partial class EASYExpressionManager
             if (!comp || comp is Transform) continue;
             string fn = comp.GetType().FullName ?? "";
             if (!fn.Contains("VRCFury") && !fn.Contains("VF.")) continue;
+            if (IsInStrippedBranch(comp.transform)) continue;
             var so = new SerializedObject(comp);
             var menusProp = so.FindProperty("content.menus");
             if (menusProp == null || !menusProp.isArray) continue;

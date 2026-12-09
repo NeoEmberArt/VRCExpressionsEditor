@@ -59,6 +59,33 @@
                                                                                                                            "Assets/EasyExpressionManager/Editor":  ""
                                                                                                                        },
                                                                                                      "zipSHA256":  "13e4a0bba74a5d02720c99973bef7e8d09864a6588dc8aa10f5e6c086554751a"
+                                                                                                 },
+                                                                                       "2.3.2":  {
+                                                                                                     "name":  "com.neoemberarts.easy-expression-manager",
+                                                                                                     "displayName":  "Easy Expression Manager",
+                                                                                                     "version":  "2.3.2",
+                                                                                                     "unity":  "2022.3",
+                                                                                                     "description":  "A Unity Editor tool for managing VRChat avatar expression menus in one structured view.",
+                                                                                                     "author":  {
+                                                                                                                    "name":  "NeoEmberArts",
+                                                                                                                    "email":  "authoranimation@gmail.com",
+                                                                                                                    "url":  "https://github.com/NeoEmberArt"
+                                                                                                                },
+                                                                                                     "license":  "MIT",
+                                                                                                     "repository":  {
+                                                                                                                        "type":  "git",
+                                                                                                                        "url":  "https://github.com/NeoEmberArt/VRCExpressionsEditor.git"
+                                                                                                                    },
+                                                                                                     "documentationUrl":  "https://github.com/NeoEmberArt/VRCExpressionsEditor",
+                                                                                                     "changelogUrl":  "https://github.com/NeoEmberArt/VRCExpressionsEditor/blob/main/Assets/EasyExpressionManager/CHANGELOG.md",
+                                                                                                     "vpmDependencies":  {
+                                                                                                                             "com.vrchat.avatars":  "3.10.x"
+                                                                                                                         },
+                                                                                                     "url":  "https://github.com/NeoEmberArt/VRCExpressionsEditor/releases/download/v2.3.2/com.neoemberarts.easy-expression-manager-2.3.2.zip",
+                                                                                                     "legacyFolders":  {
+                                                                                                                           "Assets/EasyExpressionManager/Editor":  "d28664dc5c134bf4db2ab29b3ace50c8"
+                                                                                                                       },
+                                                                                                     "zipSHA256":  "1642591aeb2ca893448668a1b12331d8d0b85b8f3e983d3d36007cbb9a9f171a"
                                                                                                  }
                                                                                    }
                                                                   }

@@ -250,6 +250,20 @@ public partial class EASYExpressionManager
         return index >= 0 && (direction == 0 || index + direction >= 0 && index + direction < menu.controls.Count);
     }
 
+    void ReorderNativeSiblingGuarded(ExpressionNode node, int direction)
+    {
+        SnapshotExpansionStates(root);
+        Undo.IncrementCurrentGroup();
+        Undo.SetCurrentGroupName(direction < 0 ? "Move native expression item up" : "Move native expression item down");
+        int grp = Undo.GetCurrentGroup();
+        string path = PathOf(node);
+        LogOp("Reorder", path, node?.type.ToString() ?? "", path, direction < 0 ? "up" : "down",
+            () => ReorderNativeSibling(node, direction));
+        Undo.CollapseUndoOperations(grp);
+        FlushRescan();
+        Repaint();
+    }
+
     void ReorderNativeSibling(ExpressionNode node, int direction)
     {
         if (!CanNativeReorder(node, direction)) return;
@@ -376,7 +390,11 @@ public partial class EASYExpressionManager
                 // The edited From path is authoritative. Falling back to the
                 // initially selected row could move a different item when the
                 // user typed an invalid or stale path.
-                var moving = NodeByPath(root, from);
+                // If From wasn't edited, use the row itself: NodeByPath can't
+                // pick between same-named siblings.
+                var moving = EEMPath.PathEq(from, cur)
+                    ? ResolveLiveNode(node)
+                    : NodeByPath(root, from);
                 if (moving == null || moving == root)
                     throw new System.InvalidOperationException("The moving item no longer exists. Rescan and try again.");
                 if (!EEMPath.PathEq(from, to))

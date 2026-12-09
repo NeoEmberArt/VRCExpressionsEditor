@@ -16,7 +16,7 @@ public partial class EASYExpressionManager
 
     void OnGUI()
     {
-        if (externalChangesPending && Event.current.type == EventType.Layout)
+        if (Event.current.type == EventType.Layout && ExternalChangesDetected())
         {
             LoadVirtualFolders();
             Scan();
@@ -217,6 +217,7 @@ public partial class EASYExpressionManager
 
     void DrawWarningsBar()
     {
+        if (scanTruncated) EditorGUILayout.HelpBox($"This menu expands to more than {MAX_SCAN_ROWS:N0} rows because submenus are reused many times. Only part of it is shown and editing is disabled.", MessageType.Error);
         if (overCapacityMenus.Count == 0) return;
         string first = overCapacityMenus[0];
         string extra = overCapacityMenus.Count > 1 ? $" (and {overCapacityMenus.Count - 1} more)" : "";

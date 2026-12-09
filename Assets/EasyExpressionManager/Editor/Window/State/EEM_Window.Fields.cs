@@ -51,6 +51,12 @@ public partial class EASYExpressionManager : EditorWindow
     // deferred rescan — one scan per frame instead of one per mutation
     private bool rescanQueued;
     private bool externalChangesPending;
+    private bool changeCheckPending;
+    private readonly List<string> opCreatedAssets = new List<string>();
+    private int scannedFingerprint;
+    private readonly HashSet<VRCExpressionsMenu> scannedMenus = new HashSet<VRCExpressionsMenu>();
+    private readonly HashSet<string> scannedMenuPaths = new HashSet<string>();
+    private readonly List<MonoBehaviour> fingerprintBehaviours = new List<MonoBehaviour>();
 
     private List<string> virtualFolderPaths = new List<string>();
 
@@ -86,7 +92,7 @@ public partial class EASYExpressionManager : EditorWindow
     /// Used when developer.json is missing, has no VersionCode key, or the key
     /// is empty. Bump this alongside a real release; day-to-day version bumps
     /// for testing can just go in developer.json instead, no recompile needed.
-    public  const string PLUGIN_VERSION_FALLBACK = "2.3.1";
+    public  const string PLUGIN_VERSION_FALLBACK = "2.3.2";
 
     /// developer.json's VersionCode, when present, overrides the compiled-in
     /// fallback — same override pattern as DebugJSON, and re-checked the same
@@ -113,7 +119,7 @@ public partial class EASYExpressionManager : EditorWindow
         Undo.undoRedoPerformed += OnUndoRedo;
         ObjectChangeEvents.changesPublished += OnObjectChanges;
         EditorApplication.hierarchyChanged += OnExternalChange;
-        EditorApplication.projectChanged += OnExternalChange;
+        EEMAssetWatcher.AssetsChanged += OnAssetsChanged;
         UnityEditor.SceneManagement.EditorSceneManager.sceneSaved += OnSceneSaved;
         EditorApplication.delayCall += TryAutoSelect;
     }
@@ -125,7 +131,7 @@ public partial class EASYExpressionManager : EditorWindow
         Undo.undoRedoPerformed -= OnUndoRedo;
         ObjectChangeEvents.changesPublished -= OnObjectChanges;
         EditorApplication.hierarchyChanged -= OnExternalChange;
-        EditorApplication.projectChanged -= OnExternalChange;
+        EEMAssetWatcher.AssetsChanged -= OnAssetsChanged;
         UnityEditor.SceneManagement.EditorSceneManager.sceneSaved -= OnSceneSaved;
         EditorApplication.delayCall -= TryAutoSelect;
     }
@@ -165,11 +171,84 @@ public partial class EASYExpressionManager : EditorWindow
         }
     }
 
+    // Events only mark "check needed". The real test is a cheap fingerprint of
+    // what the scan reads, so dragging bones or editing other objects no
+    // longer triggers a full rescan.
     void OnExternalChange()
     {
         if (!avatar) return;
-        externalChangesPending = true;
+        changeCheckPending = true;
         Repaint();
+    }
+
+    // Reimported or deleted menu assets can keep their dirty count, so match paths.
+    void OnAssetsChanged(string[] paths)
+    {
+        if (!avatar || scannedMenuPaths.Count == 0) return;
+        foreach (string path in paths)
+            if (scannedMenuPaths.Contains(path)) { externalChangesPending = true; Repaint(); return; }
+    }
+
+    bool ExternalChangesDetected()
+    {
+        if (externalChangesPending) return true;
+        if (!changeCheckPending) return false;
+        changeCheckPending = false;
+        if (ChangeFingerprint() != scannedFingerprint) externalChangesPending = true;
+        return externalChangesPending;
+    }
+
+    void RememberScannedState()
+    {
+        scannedMenus.Clear();
+        scannedMenus.UnionWith(visitedMenus);
+        foreach (var row in allNodesFlatList)
+            if (row.sourceFullControllerMenu) scannedMenus.Add(row.sourceFullControllerMenu);
+        scannedMenuPaths.Clear();
+        foreach (var m in scannedMenus)
+        {
+            string path = m ? AssetDatabase.GetAssetPath(m) : null;
+            if (!string.IsNullOrEmpty(path)) scannedMenuPaths.Add(path);
+        }
+        scannedFingerprint = ChangeFingerprint();
+        changeCheckPending = false;
+    }
+
+    int ChangeFingerprint()
+    {
+        if (!avatar) return 0;
+        unchecked
+        {
+            int h = 17;
+            var desc = avatar.GetComponent<VRCAvatarDescriptor>();
+            h = h * 31 + (desc ? EditorUtility.GetDirtyCount(desc) : -1);
+            h = h * 31 + (desc && desc.expressionsMenu ? desc.expressionsMenu.GetInstanceID() : 0);
+            avatar.GetComponentsInChildren(true, fingerprintBehaviours);
+            foreach (var mb in fingerprintBehaviours)
+            {
+                if (!mb || !IsVrcfType(mb.GetType())) continue;
+                h = h * 31 + mb.GetInstanceID();
+                h = h * 31 + EditorUtility.GetDirtyCount(mb);
+                for (var t = mb.transform; t && t != avatar.transform; t = t.parent)
+                {
+                    h = h * 31 + t.GetSiblingIndex();
+                    h = h * 31 + t.name.GetHashCode();
+                    if (t.CompareTag("EditorOnly")) h = h * 31 + 7;
+                }
+            }
+            fingerprintBehaviours.Clear();
+            foreach (var m in scannedMenus)
+                h = h * 31 + (m ? EditorUtility.GetDirtyCount(m) * 7 + m.controls.Count : -1);
+            return h;
+        }
+    }
+
+    static readonly Dictionary<System.Type, bool> vrcfTypeCache = new Dictionary<System.Type, bool>();
+    static bool IsVrcfType(System.Type t)
+    {
+        if (vrcfTypeCache.TryGetValue(t, out bool yes)) return yes;
+        string fn = t.FullName ?? "";
+        return vrcfTypeCache[t] = fn.Contains("VRCFury") || fn.Contains("VF.");
     }
 
     void OnSceneSaved(UnityEngine.SceneManagement.Scene scene) => RefreshAvatarIdentity(scene);

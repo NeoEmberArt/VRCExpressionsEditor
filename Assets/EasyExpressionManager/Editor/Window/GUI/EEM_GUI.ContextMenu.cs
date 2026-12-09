@@ -29,10 +29,10 @@ public partial class EASYExpressionManager
         {
             menu.AddSeparator("");
             if (CanNativeReorder(n, -1))
-                menu.AddItem(new GUIContent("Move Up (Native)"), false, () => ReorderNativeSibling(n, -1));
+                menu.AddItem(new GUIContent("Move Up (Native)"), false, () => ReorderNativeSiblingGuarded(n, -1));
             else menu.AddDisabledItem(new GUIContent("Move Up (Native)"));
             if (CanNativeReorder(n, 1))
-                menu.AddItem(new GUIContent("Move Down (Native)"), false, () => ReorderNativeSibling(n, 1));
+                menu.AddItem(new GUIContent("Move Down (Native)"), false, () => ReorderNativeSiblingGuarded(n, 1));
             else menu.AddDisabledItem(new GUIContent("Move Down (Native)"));
         }
         if (CanDissolve(n)) menu.AddItem(new GUIContent("Dissolve Folder"), false, () => DissolveInteractive(n));

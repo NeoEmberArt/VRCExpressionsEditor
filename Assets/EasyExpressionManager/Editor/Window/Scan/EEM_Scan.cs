@@ -17,6 +17,8 @@ public partial class EASYExpressionManager
     {
         externalChangesPending     = false;
         rescanQueued               = false;
+        scanRowsLeft               = MAX_SCAN_ROWS;
+        scanTruncated              = false;
         visitedMenus.Clear();
         fcCloneMap.Clear();
         fcControlCloneMap.Clear();
@@ -58,6 +60,7 @@ public partial class EASYExpressionManager
         BuildFullFlatList(root, allNodesFlatList);
 
         AnalyseTree(root);
+        RememberScannedState();
 
         // re-bind selection across the rescan
         RebindSelectionAfterScan(previouslySelected, previouslySelectedSet, previousAnchor);

@@ -19,6 +19,8 @@ public partial class EASYExpressionManager
     {
         if (!t) return;
         if (t.name == MANAGER_OBJECT_NAME && t.parent == avatar?.transform) return;
+        // EditorOnly branches are stripped from the build.
+        if (IsStrippedFromBuild(t)) return;
 
         foreach (var comp in t.GetComponents<Component>())
         {
@@ -180,21 +182,23 @@ public partial class EASYExpressionManager
                                   int entryIndex, List<VRCExpressionsMenu> chain,
                                   HashSet<VRCExpressionsMenu> branchVisited, string route = "")
     {
-        if (menu == null || branchVisited.Contains(menu)) return;
-        var visited   = new HashSet<VRCExpressionsMenu>(branchVisited) { menu };
+        if (menu == null || !branchVisited.Add(menu)) return;
         var thisChain = new List<VRCExpressionsMenu>(chain) { menu };
 
         var folderOccurrences = new Dictionary<string, int>();
-        foreach (var c in menu.controls)
+        var controls = menu.controls;
+        for (int index = 0; index < controls.Count; index++)
         {
+            var c = controls[index];
             if (c == null) continue;
+            if (!TakeScanRow()) break;
             var node = new ExpressionNode
             {
                 rawName = c.name ?? "",
                 type = NodeTypeOf(c),
                 sourceControl = c,
-                sourceControlCount = menu.controls.Count,
-                sourceKey = "fc:" + fcSO.targetObject.GetInstanceID() + ":" + entryIndex + ":" + route + "/" + menu.controls.IndexOf(c),
+                sourceControlCount = controls.Count,
+                sourceKey = "fc:" + fcSO.targetObject.GetInstanceID() + ":" + entryIndex + ":" + route + "/" + index,
                 sourceFullControllerMenu = menu,
                 sourceFullControllerObject = fcSO,
                 fcEntryIndex = entryIndex,
@@ -204,7 +208,7 @@ public partial class EASYExpressionManager
                 icon = c.icon
             };
             if (c.type == VRCExpressionsMenu.Control.ControlType.SubMenu && c.subMenu != null)
-                BuildFullControllerMenu(node, c.subMenu, fcSO, entryIndex, thisChain, visited, route + "/" + menu.controls.IndexOf(c));
+                BuildFullControllerMenu(node, c.subMenu, fcSO, entryIndex, thisChain, branchVisited, route + "/" + index);
             if (node.IsFolderLike)
             {
                 folderOccurrences.TryGetValue(node.rawName, out int occurrence);
@@ -215,6 +219,7 @@ public partial class EASYExpressionManager
             }
             else parent.children.Add(node);
         }
+        branchVisited.Remove(menu);
     }
 
     void AttachToggle(ExpressionNode rootNode, string[] rawParts, ExpressionNode leaf)

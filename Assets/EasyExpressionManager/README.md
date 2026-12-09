@@ -1,12 +1,18 @@
 # Easy Expression Manager
 
-**v2.3.1** — a Unity Editor window for managing VRChat avatar expression menus in one tree: native VRC menus, VRCFury Toggles, VRCFury Full Controllers, and plugin-only virtual menus.
+**v2.3.2** — a Unity Editor window for managing VRChat avatar expression menus in one tree: native VRC menus, VRCFury Toggles, VRCFury Full Controllers, and plugin-only virtual menus.
 
 Open with **Tools → Easy Expression Editor**.
 
 This project is distributed as the VPM package `com.neoemberarts.easy-expression-manager` and can be installed through the VRChat Creator Companion. VRCFury is optional: native VRChat expression menus work without it, while VRCFury-specific scanning and operations require VRCFury to be installed.
 
 Virtual menus participate in Undo, saved avatar instances have separate persistent history, and restore tracks components created by the plugin. Without VRCFury, ordinary native controls and folders can move directly between existing native menus, and native siblings can be reordered from the context menu. VRCFury-backed moves retain its path and merge rules.
+
+## What's new in 2.3.2
+
+- EditorOnly objects are left out of the menu, matching what VRChat builds.
+- Structure export/import keeps custom and Full Controller icons, even across projects.
+- Fewer rescans, no freeze on deeply reused submenus, and safer Undo for shared-menu copies.
 
 ## What's new in 2.3.1
 

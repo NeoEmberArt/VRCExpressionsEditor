@@ -87,7 +87,7 @@ public partial class EASYExpressionManager
         snapshotNonAssetMenuIds.Clear();
         snapshotNonAssetMenuCounter = 0;
         var comps = new List<object>();
-        foreach (var entry in EnumerateVrcfComponents())
+        foreach (var entry in EnumerateVrcfComponents(includeEditorOnly: true))
             comps.Add(CaptureComponent(entry.comp, entry.path, entry.typeName, entry.order));
 
         var menus = new List<object>();
@@ -115,13 +115,25 @@ public partial class EASYExpressionManager
 
     struct VrcfEntry { public Component comp; public string path; public string typeName; public int order; }
 
-    IEnumerable<VrcfEntry> EnumerateVrcfComponents()
+    bool IsStrippedFromBuild(Transform t) =>
+        t && avatar && t != avatar.transform && t.CompareTag("EditorOnly");
+
+    bool IsInStrippedBranch(Transform t)
+    {
+        for (var c = t; c && avatar && c != avatar.transform; c = c.parent)
+            if (c.CompareTag("EditorOnly")) return true;
+        return false;
+    }
+
+    // Snapshots include EditorOnly components; everything else skips them.
+    IEnumerable<VrcfEntry> EnumerateVrcfComponents(bool includeEditorOnly = false)
     {
         var result = new List<VrcfEntry>();
         if (!avatar) return result;
 
         void Walk(Transform t)
         {
+            if (!includeEditorOnly && IsStrippedFromBuild(t)) return;
             string path = RelativeHierarchyPath(t);
             var counters = new Dictionary<string, int>(System.StringComparer.Ordinal);
             foreach (var comp in t.GetComponents<Component>())
@@ -282,11 +294,10 @@ public partial class EASYExpressionManager
             // either private schema, and the graph collector de-duplicates
             // shared menus/cycles.
             var so = new SerializedObject(comp);
+            // Walk into children too, or nested Full Controller menus are missed.
             var property = so.GetIterator();
-            bool enterChildren = true;
-            while (property.Next(enterChildren))
+            while (property.Next(true))
             {
-                enterChildren = false;
                 if (property.propertyType == SerializedPropertyType.ObjectReference &&
                     property.objectReferenceValue is VRCExpressionsMenu m)
                     Collect(m);
